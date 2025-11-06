@@ -1,0 +1,107 @@
+#include <Arduino.h>
+#include <Wire.h>
+#include <LiquidCrystal_I2C.h>
+
+// LCD settings
+#define LCD_ADDR 0x27
+#define LCD_COLS 16
+#define LCD_ROWS 2
+LiquidCrystal_I2C lcd(LCD_ADDR, LCD_COLS, LCD_ROWS);
+
+// Pin assignments
+#define LDR_PIN 32
+#define RESET_BTN_PIN 33  // Pushbutton between GPIO33 and GND
+
+// Motor pins (L298N IN1-IN4)
+#define MOTOR_A_IN1 5
+#define MOTOR_A_IN2 18
+#define MOTOR_B_IN3 19
+#define MOTOR_B_IN4 25
+
+#define LDR_THRESHOLD 1000   // Adjust based on ambient light
+
+int objectCount = -1;
+bool prevBlocked = false;
+
+bool motorRunning = false;
+unsigned long motorStartTime = 0;
+const unsigned long motorDuration = 5000;  // 5 seconds
+
+void setup() {
+  Serial.begin(115200);
+
+  pinMode(LDR_PIN, INPUT);
+  pinMode(RESET_BTN_PIN, INPUT_PULLUP);
+
+  pinMode(MOTOR_A_IN1, OUTPUT);
+  pinMode(MOTOR_A_IN2, OUTPUT);
+  pinMode(MOTOR_B_IN3, OUTPUT);
+  pinMode(MOTOR_B_IN4, OUTPUT);
+
+  lcd.init();
+  lcd.backlight();
+  lcd.clear();
+  lcd.setCursor(0, 0);
+  lcd.print("Count: -1");
+  lcd.setCursor(0, 1);
+  lcd.print("Ready");
+
+  startMotors();  // Run motors on power-up for 5 sec
+}
+
+void loop() {
+  int ldrValue = analogRead(LDR_PIN);
+  bool isBlocked = (ldrValue < LDR_THRESHOLD);
+
+  // ✅ Object counting continues even after motors stop
+  if (isBlocked && !prevBlocked) {
+    objectCount++;
+    updateDisplay(objectCount);
+    delay(300);  // Debounce
+  }
+  prevBlocked = isBlocked;
+
+  // Stop motors automatically after 5 seconds
+  if (motorRunning && millis() - motorStartTime >= motorDuration) {
+    stopMotors();
+  }
+
+  // Reset button
+  if (digitalRead(RESET_BTN_PIN) == LOW) {
+    objectCount = 0;
+    updateDisplay(objectCount);
+    startMotors();
+    delay(500);  // Debounce
+  }
+
+  Serial.print("LDR: ");
+  Serial.println(ldrValue);
+}
+
+void updateDisplay(int count) {
+  lcd.clear();
+  lcd.setCursor(0, 0);
+  lcd.print("Count: ");
+  lcd.print(count);
+  lcd.setCursor(0, 1);
+  lcd.print("Ready");
+}
+
+void startMotors() {
+  digitalWrite(MOTOR_A_IN1, HIGH);
+  digitalWrite(MOTOR_A_IN2, LOW);
+  digitalWrite(MOTOR_B_IN3, HIGH);
+  digitalWrite(MOTOR_B_IN4, LOW);
+
+  motorRunning = true;
+  motorStartTime = millis();
+}
+
+void stopMotors() {
+  digitalWrite(MOTOR_A_IN1, LOW);
+  digitalWrite(MOTOR_A_IN2, LOW);
+  digitalWrite(MOTOR_B_IN3, LOW);
+  digitalWrite(MOTOR_B_IN4, LOW);
+
+  motorRunning = false;
+}
